@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   computeSubPaneRange,
+  drawMarkers,
   drawOverlays,
   extendRangeWithOverlays,
   resolveStaticCandleEdges,
@@ -127,5 +128,28 @@ describe('drawOverlays', () => {
 
     expect(moves).toEqual([[10, 2], [40, 6]])
     expect(lines).toEqual([[20, 2], [20, 4]])
+  })
+})
+
+describe('drawMarkers', () => {
+  it('tracks label collision separately for above and below positions', () => {
+    const labels: string[] = []
+    const ctx = {
+      save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(),
+      moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(), arc: vi.fn(), fill: vi.fn(),
+      fillText: vi.fn((text: string) => labels.push(text)),
+    }
+    const layout = {
+      w: 200, h: 120, chartW: 200, chartH: 120,
+      pad: { top: 0, right: 0, bottom: 0, left: 0 },
+      leftEdge: 0, rightEdge: 100, minVal: 0, maxVal: 10, valRange: 10,
+      toX: (t: number) => t, toY: (v: number) => v,
+    } as ChartLayout
+    drawMarkers(ctx as unknown as CanvasRenderingContext2D, layout, [
+      { time: 50, price: 6, position: 'above', shape: 'arrowDown', label: 'S' },
+      { time: 50, price: 4, position: 'below', shape: 'arrowUp', label: 'B' },
+      { time: 55, price: 4, position: 'below', shape: 'arrowUp', label: 'B2' },
+    ], 10, { dotUp: '#0f0', dotDown: '#f00', labelFont: '10px mono' } as never)
+    expect(labels).toEqual(['S', 'B'])
   })
 })
