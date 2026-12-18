@@ -196,7 +196,8 @@ export function drawMarkers(
   ctx.font = palette.labelFont
   ctx.textAlign = 'center'
 
-  let lastLabelX = -Infinity
+  let lastAboveX = -Infinity
+  let lastBelowX = -Infinity
   const topBound = pad.top + 8
   const botBound = pad.top + chartH - 8
 
@@ -226,11 +227,13 @@ export function drawMarkers(
     }
     ctx.fill()
 
-    if (m.label && Math.abs(x - lastLabelX) >= MIN_LABEL_GAP_PX) {
+    const lastX = m.position === 'above' ? lastAboveX : lastBelowX
+    if (m.label && Math.abs(x - lastX) >= MIN_LABEL_GAP_PX) {
       const labelY = clamp(y + dir * 11, pad.top + 9, pad.top + chartH - 3)
       ctx.fillStyle = color
       ctx.fillText(m.label, x, labelY)
-      lastLabelX = x
+      if (m.position === 'above') lastAboveX = x
+      else lastBelowX = x
     }
   }
 
