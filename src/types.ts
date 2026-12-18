@@ -54,6 +54,42 @@ export interface LivelineSeries {
   label?: string
 }
 
+export interface LivelineOverlayPoint {
+  time: number
+  value: number | null
+}
+
+export interface LivelineOverlay {
+  id: string
+  data: LivelineOverlayPoint[]
+  color: string
+  style?: 'solid' | 'dashed' | 'step'
+  width?: number
+  includeInRange?: boolean
+  label?: string
+}
+
+export interface LivelineMarker {
+  time: number
+  price: number
+  position: 'above' | 'below'
+  shape: 'arrowUp' | 'arrowDown' | 'dot'
+  label?: string
+  color?: string
+}
+
+export interface LivelineSubPane {
+  mode: 'histogram' | 'line'
+  data: LivelinePoint[]
+  heightRatio?: number
+  color?: string
+  positiveColor?: string
+  negativeColor?: string
+  zeroLine?: boolean
+  label?: string
+  formatValue?: (v: number) => string
+}
+
 export interface LivelineProps {
   data: LivelinePoint[]
   value: number
@@ -120,6 +156,12 @@ export interface LivelineProps {
   onModeChange?: (mode: 'line' | 'candle') => void  // Built-in toggle callback
   onSeriesToggle?: (id: string, visible: boolean) => void  // Multi-series toggle callback
   seriesToggleCompact?: boolean  // Show only colored dots (no labels) in series toggle (default: false)
+
+  // Overlays, markers, sub-pane, and static replay framing
+  overlays?: LivelineOverlay[]
+  markers?: LivelineMarker[]
+  subPane?: LivelineSubPane
+  live?: boolean  // False anchors candle view to static data bounds (default: true)
 
   className?: string
   style?: CSSProperties

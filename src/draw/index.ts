@@ -1,4 +1,5 @@
-import type { LivelinePalette, ChartLayout, LivelinePoint, Momentum, ReferenceLine, OrderbookData, DegenOptions, CandlePoint } from '../types'
+import type { LivelinePalette, ChartLayout, LivelinePoint, Momentum, ReferenceLine, OrderbookData, DegenOptions, CandlePoint, LivelineOverlay, LivelineMarker, LivelineSubPane } from '../types'
+import { drawOverlays, drawMarkers, drawSubPane, type SubPaneBounds } from './overlays'
 import { drawGrid, type GridState } from './grid'
 import { drawLine } from './line'
 import { drawDot, drawArrows, drawSimpleDot, drawMultiDot } from './dot'
@@ -451,6 +452,11 @@ export interface CandleDrawOptions {
   emptyText?: string
   loadingAlpha: number
   showEmptyOverlay: boolean  // true only when collapsing to empty (not loading, not forward morph)
+  overlays?: LivelineOverlay[]
+  markers?: LivelineMarker[]
+  subPane?: LivelineSubPane
+  subPaneBounds?: SubPaneBounds | null
+  live?: boolean
 }
 
 /**
@@ -517,8 +523,9 @@ export function drawCandleFrame(
   // 3. Close price line — fades in (40%–80% of reveal)
   //    Uses closePriceCandle (pre-blend) so the dashed line isn't affected
   //    by line mode morph or OHLC collapse.
+  const isLive = opts.live !== false
   const closeAlpha = revealRamp(0.4, 0.8)
-  const closeSource = opts.closePriceCandle ?? opts.liveCandle
+  const closeSource = isLive ? (opts.closePriceCandle ?? opts.liveCandle) : undefined
   if (closeSource && closeAlpha > 0.01) {
     // Candle-colored close line (fades out with lineModeProg)
     if (lp < 0.99) {
@@ -531,7 +538,7 @@ export function drawCandleFrame(
     // Skip when fully in line mode — drawLine draws its own morphing dash
     if (lp > 0.01 && !fullLineMode) {
       const dashY = layout.toY(closeSource.close)
-      if (dashY >= pad.top && dashY <= h - pad.bottom) {
+      if (dashY >= pad.top && dashY <= pad.top + chartH) {
         ctx.save()
         ctx.setLineDash([4, 4])
         ctx.strokeStyle = palette.dashLine
@@ -545,6 +552,14 @@ export function drawCandleFrame(
         ctx.restore()
       }
     }
+  }
+
+  // 3b. Line overlays — clipped to main pane
+  if (opts.overlays && opts.overlays.length > 0 && reveal > 0.3) {
+    ctx.save()
+    if (reveal < 1) ctx.globalAlpha = reveal
+    drawOverlays(ctx, layout, opts.overlays)
+    ctx.restore()
   }
 
   // 4. Candles — alpha = chartReveal * (1 - lp)
@@ -582,7 +597,7 @@ export function drawCandleFrame(
       ctx.globalAlpha = opts.morphT * candleAlpha
       drawCandlesticks(
         ctx, layout, revealCandles, opts.displayCandleWidth,
-        opts.liveCandle?.time ?? -1, opts.now_ms,
+        isLive ? (opts.liveCandle?.time ?? -1) : -1, opts.now_ms,
         opts.hoverX ?? 0, opts.scrubAmount,
         opts.liveBirthAlpha, opts.liveBullBlend,
         accentCol, lp,
@@ -592,12 +607,28 @@ export function drawCandleFrame(
       if (candleAlpha < 1) ctx.globalAlpha = candleAlpha
       drawCandlesticks(
         ctx, layout, revealCandles, opts.displayCandleWidth,
-        opts.liveCandle?.time ?? -1, opts.now_ms,
+        isLive ? (opts.liveCandle?.time ?? -1) : -1, opts.now_ms,
         opts.hoverX ?? 0, opts.scrubAmount,
         opts.liveBirthAlpha, opts.liveBullBlend,
         accentCol, lp,
       )
     }
+    ctx.restore()
+  }
+
+  // 4b. Markers — above candles, clipped to main pane
+  if (opts.markers && opts.markers.length > 0 && candleAlpha > 0.01) {
+    ctx.save()
+    ctx.globalAlpha = candleAlpha
+    drawMarkers(ctx, layout, opts.markers, opts.displayCandleWidth, palette)
+    ctx.restore()
+  }
+
+  // 4c. Optional shared-X-axis sub-pane (drawn before crosshair)
+  if (opts.subPane && opts.subPaneBounds && reveal > 0.25) {
+    ctx.save()
+    if (reveal < 1) ctx.globalAlpha = reveal
+    drawSubPane(ctx, layout, palette, opts.subPane, opts.subPaneBounds, opts.scrubAmount > 0.01 ? opts.hoverTime : null)
     ctx.restore()
   }
 
@@ -623,15 +654,17 @@ export function drawCandleFrame(
     ctx.restore()
   }
 
-  // 7. Left edge fade — gradient erase
-  ctx.save()
-  ctx.globalCompositeOperation = 'destination-out'
-  const fadeGrad = ctx.createLinearGradient(pad.left, 0, pad.left + FADE_EDGE_WIDTH, 0)
-  fadeGrad.addColorStop(0, 'rgba(0, 0, 0, 1)')
-  fadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
-  ctx.fillStyle = fadeGrad
-  ctx.fillRect(0, 0, pad.left + FADE_EDGE_WIDTH, h)
-  ctx.restore()
+  // 7. Left edge fade — gradient erase (live streaming mode only)
+  if (isLive) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'destination-out'
+    const fadeGrad = ctx.createLinearGradient(pad.left, 0, pad.left + FADE_EDGE_WIDTH, 0)
+    fadeGrad.addColorStop(0, 'rgba(0, 0, 0, 1)')
+    fadeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.fillStyle = fadeGrad
+    ctx.fillRect(0, 0, pad.left + FADE_EDGE_WIDTH, h)
+    ctx.restore()
+  }
 
   // 8. Reverse morph empty overlay — only when collapsing to empty state
   //    (not during forward morph or loading), matching line mode's

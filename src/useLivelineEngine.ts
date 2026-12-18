@@ -1,5 +1,6 @@
 import { useRef, useEffect, useCallback } from 'react'
-import type { LivelinePoint, LivelinePalette, LivelineSeries, Momentum, ReferenceLine, HoverPoint, Padding, ChartLayout, OrderbookData, DegenOptions, BadgeVariant, CandlePoint } from './types'
+import type { LivelinePoint, LivelinePalette, LivelineSeries, Momentum, ReferenceLine, HoverPoint, Padding, ChartLayout, OrderbookData, DegenOptions, BadgeVariant, CandlePoint, LivelineOverlay, LivelineMarker, LivelineSubPane } from './types'
+import { splitPaneHeights, resolveStaticCandleEdges, extendRangeWithOverlays } from './draw/overlays'
 import { lerp } from './math/lerp'
 import { computeRange } from './math/range'
 import { detectMomentum } from './math/momentum'
@@ -64,6 +65,10 @@ interface EngineConfig {
   }>
   isMultiSeries?: boolean
   hiddenSeriesIds?: Set<string>
+  overlays?: LivelineOverlay[]
+  markers?: LivelineMarker[]
+  subPane?: LivelineSubPane
+  live?: boolean
 }
 
 interface BadgeEls {
@@ -863,7 +868,10 @@ export function useLivelineEngine(
     const hasMultiData = cfg.isMultiSeries && cfg.multiSeries ? cfg.multiSeries.some(s => s.data.length >= 2) : false
     const hasData = isCandle ? effectiveCandles.length >= 2 : (hasMultiData || points.length >= 2)
     const pad = cfg.padding
-    const chartH = h - pad.top - pad.bottom
+    const isLive = cfg.live !== false
+    const { chartH, subBounds } = isCandle
+      ? splitPaneHeights(h - pad.top - pad.bottom, cfg.subPane)
+      : { chartH: h - pad.top - pad.bottom, subBounds: null }
 
     // --- Pause time management ---
     const pauseTarget = cfg.paused ? 1 : 0
@@ -994,11 +1002,17 @@ export function useLivelineEngine(
       // so always use the smaller buffer to avoid dead space on the right.
       const candleBuffer = CANDLE_BUFFER_NO_BADGE
 
+      const candleWidthSecs = cfg.candleWidth ?? 1
+      const staticEdges = !isLive && effectiveCandles.length > 0
+        ? resolveStaticCandleEdges(effectiveCandles, candleWidthSecs)
+        : null
       // Frozen now — prevent candles from scrolling during reverse morph
-      if (hasData) frozenNowRef.current = Date.now() / 1000 - timeDebtRef.current
-      const now = (hasData || chartReveal < 0.005)
-        ? Date.now() / 1000 - timeDebtRef.current
-        : frozenNowRef.current
+      if (hasData) frozenNowRef.current = staticEdges ? staticEdges.now : Date.now() / 1000 - timeDebtRef.current
+      const now = staticEdges
+        ? staticEdges.now
+        : (hasData || chartReveal < 0.005)
+          ? Date.now() / 1000 - timeDebtRef.current
+          : frozenNowRef.current
       const rawLive = pausedCandlesRef.current ? (pausedLiveRef.current ?? undefined) : cfg.liveCandle
       let effectiveLineData = pausedLineDataRef.current ?? cfg.lineData
       let effectiveLineValue = pausedLineValueRef.current ?? cfg.lineValue
@@ -1011,8 +1025,6 @@ export function useLivelineEngine(
         effectiveLineData = lastLineDataStashRef.current
         effectiveLineValue = lastLineValueStashRef.current
       }
-      const candleWidthSecs = cfg.candleWidth ?? 1
-
       // --- Candle width morph transition ---
       const cwt = candleWidthTransRef.current
       let morphT = -1
@@ -1091,8 +1103,8 @@ export function useLivelineEngine(
       const windowTransProgress = windowResult.windowTransProgress
       const isWindowTransitioning = transition.startMs > 0
 
-      const rightEdge = now + windowSecs * candleBuffer
-      const leftEdge = rightEdge - windowSecs
+      const rightEdge = staticEdges ? staticEdges.rightEdge : now + windowSecs * candleBuffer
+      const leftEdge = staticEdges ? staticEdges.leftEdge : rightEdge - windowSecs
 
       // --- Live candle OHLC lerp ---
       let smoothLive: CandlePoint | undefined
@@ -1210,12 +1222,13 @@ export function useLivelineEngine(
       // the morph — the line gets slightly more Y margin in line mode
       // (room for wicks it doesn't use) but that's an acceptable trade-off.
       const chartW = w - pad.left - pad.right
-      const computed = effectiveVisible.length > 0
+      const baseComputed = effectiveVisible.length > 0
         ? computeCandleRange(effectiveVisible)
         : { min: displayMinRef.current, max: displayMaxRef.current }
+      const computed = extendRangeWithOverlays(baseComputed, cfg.overlays, leftEdge, rightEdge)
 
       const rangeResult = updateCandleRange(
-        computed, rangeInitedRef.current,
+        computed, isLive ? rangeInitedRef.current : false,
         displayMinRef.current, displayMaxRef.current,
         isWindowTransitioning, windowTransProgress, transition,
         chartH, pausedDt,
@@ -1416,11 +1429,16 @@ export function useLivelineEngine(
         // loading→live (where loadingAlpha starts at ~1), while still
         // allowing smooth fade-out during empty→live (loadingAlpha is 0).
         showEmptyOverlay: !(cfg.loading ?? false) && loadingAlpha < 0.01,
+        overlays: cfg.overlays,
+        markers: cfg.markers,
+        subPane: cfg.subPane,
+        subPaneBounds: subBounds,
+        live: isLive,
       })
 
       // Badge in candle mode — only when in line mode (lineModeProg > 0.5)
       if (badgeRef.current) {
-        if (lineModeProg > 0.5 && cfg.showBadge) {
+        if (isLive && lineModeProg > 0.5 && cfg.showBadge) {
           const momentum = detectMomentum(lineVisible)
           badgeYRef.current = updateBadgeDOM(
             badgeRef.current, cfg, lineSmoothValue, layout, momentum,

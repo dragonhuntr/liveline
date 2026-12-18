@@ -58,6 +58,10 @@ export function Liveline({
   onModeChange,
   onSeriesToggle,
   seriesToggleCompact = false,
+  overlays,
+  markers,
+  subPane,
+  live = true,
   lineWidth,
   className,
   style,
@@ -221,6 +225,10 @@ export function Liveline({
     multiSeries,
     isMultiSeries,
     hiddenSeriesIds: hiddenSeries,
+    overlays,
+    markers,
+    subPane,
+    live,
   })
 
   const cursorStyle = scrub ? cursor : 'default'

@@ -192,7 +192,7 @@ export function drawClosePrice(
   bullBlend = -1,
 ) {
   const y = layout.toY(liveCandle.close)
-  if (y < layout.pad.top || y > layout.h - layout.pad.bottom) return
+  if (y < layout.pad.top || y > layout.pad.top + layout.chartH) return
 
   const isBull = liveCandle.close >= liveCandle.open
   const color = bullBlend >= 0 ? blendColor(bullBlend) : (isBull ? BULL : BEAR)
