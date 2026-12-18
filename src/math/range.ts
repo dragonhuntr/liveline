@@ -29,7 +29,9 @@ export function computeRange(
 
   const rawRange = targetMax - targetMin
   const marginFactor = exaggerate ? 0.01 : 0.12
-  const minRange = rawRange * (exaggerate ? 0.02 : 0.1) || (exaggerate ? 0.04 : 0.4)
+  const relativeMin = rawRange * (exaggerate ? 0.02 : 0.1)
+  const absoluteFloor = exaggerate ? 0.04 : 0.4
+  const minRange = rawRange > 0 && Number.isFinite(rawRange) ? relativeMin : absoluteFloor
 
   if (rawRange < minRange) {
     const mid = (targetMin + targetMax) / 2

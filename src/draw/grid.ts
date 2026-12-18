@@ -11,7 +11,10 @@ function pickInterval(
   minGap: number,
   prev: number,
 ): number {
-  if (prev > 0) {
+  if (!(valRange > 0) || !Number.isFinite(valRange) || !(pxPerUnit > 0) || !Number.isFinite(pxPerUnit)) {
+    return 0
+  }
+  if (prev > 0 && Number.isFinite(prev)) {
     const px = prev * pxPerUnit
     if (px >= minGap * 0.5 && px <= minGap * 4) return prev
   }
@@ -20,14 +23,18 @@ function pickInterval(
   let best = Infinity
   for (const divs of divisorSets) {
     let span = Math.pow(10, Math.ceil(Math.log10(valRange)))
+    if (!Number.isFinite(span) || !(span > 0)) continue
     let i = 0
     while (span / divs[i % 3] * pxPerUnit >= minGap) {
-      span /= divs[i % 3]
+      const next = span / divs[i % 3]
+      if (!(next < span) || !(next > 0)) break
+      span = next
       i++
+      if (i > 1e4) break
     }
     if (span < best) best = span
   }
-  return best === Infinity ? valRange / 5 : best
+  return best === Infinity || !(best > 0) ? valRange / 5 : best
 }
 
 /** Float-safe divisibility check. */
@@ -53,17 +60,20 @@ export function drawGrid(
   state: GridState,
   dt: number,
 ) {
-  const { w, h, pad, valRange, minVal, maxVal, toY } = layout
-  const chartH = h - pad.top - pad.bottom
-  if (chartH <= 0 || valRange <= 0) return
+  const { w, pad, chartH, valRange, minVal, maxVal, toY } = layout
+  const bottom = pad.top + chartH
+  if (chartH <= 0 || valRange <= 0 || !Number.isFinite(valRange)) return
   const pxPerUnit = chartH / valRange
+  if (!Number.isFinite(pxPerUnit)) return
 
   // Coarse interval: always-visible anchor labels
   const coarse = pickInterval(valRange, pxPerUnit, 36, state.interval)
+  if (!(coarse > 0) || !Number.isFinite(coarse)) return
   state.interval = coarse
 
   // Fine interval: fills the gaps between coarse labels
   const fine = coarse / 2
+  if (!(fine > 0) || !Number.isFinite(fine)) return
   const finePx = fine * pxPerUnit
 
   // Target alpha for fine labels — hide when cramped, fade in with space
@@ -72,7 +82,7 @@ export function drawGrid(
   // Edge fade
   const fadeZone = 32
   const edgeAlpha = (y: number): number => {
-    const fromEdge = Math.min(y - pad.top, h - pad.bottom - y)
+    const fromEdge = Math.min(y - pad.top, bottom - y)
     if (fromEdge >= fadeZone) return 1
     if (fromEdge <= 0) return 0
     return fromEdge / fadeZone
@@ -80,14 +90,20 @@ export function drawGrid(
 
   // --- Phase 1: compute target alpha for every current grid label ---
   const targets = new Map<number, number>()
-  const first = Math.ceil(minVal / fine) * fine
-  for (let val = first; val <= maxVal; val += fine) {
+  const scale = 10 ** Math.max(0, 2 - Math.floor(Math.log10(fine)))
+  const units = Math.round(fine * scale)
+  const first = Math.ceil(minVal / fine)
+  const count = Math.ceil(chartH / finePx) + 1
+  if (!Number.isFinite(count)) return
+  for (let i = 0; i < count; i++) {
+    const tick = (first + i) * units
+    const val = Number.isSafeInteger(tick) ? tick / scale : (first + i) * fine
+    if (!Number.isFinite(val) || val > maxVal) break
     const y = toY(val)
-    if (y < pad.top - 2 || y > h - pad.bottom + 2) continue
+    if (y < pad.top - 2 || y > bottom + 2) continue
     const isCoarse = divisible(val, coarse)
     const target = (isCoarse ? 1 : fineTarget) * edgeAlpha(y)
-    const key = Math.round(val * 1000)
-    targets.set(key, target)
+    targets.set(val, target)
   }
 
   // --- Phase 2: update all tracked label alphas ---
@@ -117,12 +133,11 @@ export function drawGrid(
   ctx.font = palette.labelFont
   ctx.textAlign = 'left'
 
-  for (const [key, alpha] of state.labels) {
+  for (const [val, alpha] of state.labels) {
     if (alpha < 0.02) continue
 
-    const val = key / 1000
     const y = toY(val)
-    if (y < pad.top - 10 || y > h - pad.bottom + 10) continue
+    if (y < pad.top - 10 || y > bottom + 10) continue
 
     ctx.save()
     ctx.globalAlpha = baseAlpha * alpha
